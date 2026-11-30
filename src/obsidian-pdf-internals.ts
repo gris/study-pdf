@@ -12,6 +12,7 @@ import type { PdfViewportLike } from './geometry';
 
 export interface ActivePdfView {
 	file: TFile;
+	leaf: WorkspaceLeaf;
 	containerEl: HTMLElement;
 	/** 0-based page index. */
 	getPageViewport(pageIndex: number): PdfViewportLike;
@@ -45,6 +46,11 @@ export interface ActivePdfView {
 	 * read. Captured before a write so the reading position survives Obsidian's
 	 * full view reload -- see preserve-reading-position.ts. */
 	getCurrentPageNumber(): number;
+	/** The PDF.js zoom setting: a numeric string or a named mode such as
+	 * page-width, which must stay responsive to viewport size. */
+	getScaleValue(): string | null;
+	setScaleValue(value: string): void;
+	getScrollContainer(): HTMLElement | null;
 	/** Total pages in the loaded document, or 0 while none is loaded. A reloaded
 	 * viewer reports 0 until the new document is laid out, which is what makes it
 	 * usable as a "is the new document ready to be scrolled?" signal. */
@@ -84,6 +90,8 @@ interface PdfJsPdfViewer {
 	getPageView: (pageIndex: number) => PdfJsPageView | undefined;
 	pdfDocument?: PdfJsDocumentLike;
 	currentPageNumber: number;
+	currentScaleValue?: string | null;
+	container?: HTMLElement;
 	pagesCount?: number;
 }
 
@@ -106,14 +114,6 @@ interface RawPdfView {
 	viewer?: {
 		child?: PdfViewerChild;
 	};
-}
-
-function getLivePdfViewer(view: RawPdfView): PdfJsPdfViewer {
-	const pdfViewer = view.viewer?.child?.pdfViewer?.pdfViewer;
-	if (!pdfViewer || typeof pdfViewer.getPageView !== 'function') {
-		throw new Error(INTERNALS_ERROR);
-	}
-	return pdfViewer;
 }
 
 /** Obsidian's built-in PDF viewer shows its own popup (`div.popupWrapper`) when
@@ -158,12 +158,17 @@ export function patchNativeAnnotationPopup(app: App): (() => void) | null {
  * open yet (e.g. still loading). Shared by getActivePdfView (one leaf) and
  * getAllPdfViews (every open PDF leaf, for features like the toolbar button
  * that must apply to every PDF tab, not just the focused one). */
-function buildPdfView(leaf: WorkspaceLeaf): ActivePdfView | null {
+function buildPdfView(leaf: WorkspaceLeaf, allowLoading = false): ActivePdfView | null {
 	const view = leaf.view as unknown as RawPdfView;
 	const file = view.file;
 	if (!file) return null;
 
-	const pdfViewer = getLivePdfViewer(view);
+	const pdfViewer = view.viewer?.child?.pdfViewer?.pdfViewer;
+	if (!pdfViewer || typeof pdfViewer.getPageView !== 'function') {
+		if (allowLoading) return null;
+		throw new Error(INTERNALS_ERROR);
+	}
+	if (allowLoading && typeof pdfViewer.pdfDocument?.getPage !== 'function') return null;
 
 	const getPageElement = (pageIndex: number): HTMLElement | null => {
 		const pageEl = view.containerEl.querySelector<HTMLElement>(`div.page[data-page-number="${pageIndex + 1}"]`);
@@ -172,6 +177,7 @@ function buildPdfView(leaf: WorkspaceLeaf): ActivePdfView | null {
 
 	return {
 		file,
+		leaf,
 		containerEl: view.containerEl,
 
 		getPageViewport(pageIndex: number): PdfViewportLike {
@@ -209,6 +215,19 @@ function buildPdfView(leaf: WorkspaceLeaf): ActivePdfView | null {
 			return typeof n === 'number' && n > 0 ? n : 0;
 		},
 
+		getScaleValue(): string | null {
+			const value = pdfViewer.currentScaleValue;
+			return typeof value === 'string' && value.length > 0 ? value : null;
+		},
+
+		setScaleValue(value: string): void {
+			pdfViewer.currentScaleValue = value;
+		},
+
+		getScrollContainer(): HTMLElement | null {
+			return pdfViewer.container ?? null;
+		},
+
 		getPageCount(): number {
 			const n = pdfViewer.pagesCount;
 			return typeof n === 'number' && n > 0 ? n : 0;
@@ -231,6 +250,11 @@ function buildPdfView(leaf: WorkspaceLeaf): ActivePdfView | null {
 			return parseInt(pageNumber, 10) - 1;
 		},
 	};
+}
+
+/** Resolve the original leaf again while its viewer is being replaced. */
+export function getReloadingPdfView(leaf: WorkspaceLeaf): ActivePdfView | null {
+	return leaf.view.getViewType() === 'pdf' ? buildPdfView(leaf, true) : null;
 }
 
 /** Returns the active PDF view, or null if no PDF is open (not an error --
