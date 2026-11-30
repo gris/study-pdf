@@ -935,7 +935,7 @@ export default class PdfHighlighterPlugin extends Plugin {
 			opacity: 1,
 		} || undefined;
 		const curtain = showReloadCurtain(this.app, pdfView, paint);
-		const position = preserveReadingPosition(this.app, pdfView);
+		const restorePosition = preserveReadingPosition(pdfView);
 		window.getSelection()?.removeAllRanges();
 		this.hideActiveMenu();
 
@@ -952,9 +952,9 @@ export default class PdfHighlighterPlugin extends Plugin {
 			// live) -- no explicit refresh needed; the curtain masks its flicker.
 			this.invalidateHighlightIndex();
 			await this.app.vault.modifyBinary(pdfView.file, toArrayBuffer(highlighted));
+			restorePosition?.();
 		} catch (err) {
 			curtain?.cancel();
-			position?.cancel();
 			console.error('Study PDF: failed to add highlight', err);
 			new Notice(`Study PDF: failed to add highlight -- ${(err as Error).message}`, 0);
 		}
@@ -986,21 +986,20 @@ export default class PdfHighlighterPlugin extends Plugin {
 		if (!pdfView) return;
 
 		const curtain = showReloadCurtain(this.app, pdfView);
-		const position = preserveReadingPosition(this.app, pdfView);
+		const restorePosition = preserveReadingPosition(pdfView);
 		try {
 			const existingBytes = await this.app.vault.readBinary(pdfView.file);
 			const result = await setHighlightNoteAt(new Uint8Array(existingBytes), { pageIndex, box, note });
 			if (result.updatedCount === 0) {
 				curtain?.cancel();
-				position?.cancel();
 				new Notice('Study PDF: no highlight found where you clicked.');
 				return;
 			}
 			this.invalidateHighlightIndex();
 			await this.app.vault.modifyBinary(pdfView.file, toArrayBuffer(result.bytes));
+			restorePosition?.();
 		} catch (err) {
 			curtain?.cancel();
-			position?.cancel();
 			console.error('Study PDF: failed to save note', err);
 			new Notice(`Study PDF: failed to save note -- ${(err as Error).message}`, 0);
 		}
@@ -1014,22 +1013,21 @@ export default class PdfHighlighterPlugin extends Plugin {
 		// preview here: the old pixels still show the highlight until the
 		// reloaded, highlight-free page fades in).
 		const curtain = showReloadCurtain(this.app, pdfView);
-		const position = preserveReadingPosition(this.app, pdfView);
+		const restorePosition = preserveReadingPosition(pdfView);
 		this.hideActiveMenu();
 		try {
 			const existingBytes = await this.app.vault.readBinary(pdfView.file);
 			const result = await removeHighlightsAt(new Uint8Array(existingBytes), { pageIndex, box });
 			if (result.removedCount === 0) {
 				curtain?.cancel();
-				position?.cancel();
 				new Notice('Study PDF: no highlight found where you clicked.');
 				return;
 			}
 			this.invalidateHighlightIndex();
 			await this.app.vault.modifyBinary(pdfView.file, toArrayBuffer(result.bytes));
+			restorePosition?.();
 		} catch (err) {
 			curtain?.cancel();
-			position?.cancel();
 			console.error('Study PDF: failed to remove highlight', err);
 			new Notice(`Study PDF: failed to remove highlight -- ${(err as Error).message}`, 0);
 		}
