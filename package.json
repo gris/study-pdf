@@ -19,13 +19,13 @@
 	"devDependencies": {
 		"@types/node": "^26.6.3",
 		"esbuild": "0.28.2",
-		"eslint": "^10.11.0",
-		"eslint-plugin-obsidianmd": "^0.4.2",
+		"eslint": "^10.16.0",
+		"eslint-plugin-obsidianmd": "^0.6.0",
 		"obsidian": "latest",
 		"pdfjs-dist": "^6.3.289",
 		"tsx": "^4.23.13",
 		"typescript": "^6.0.3",
-		"typescript-eslint": "^8.70.1",
+		"typescript-eslint": "^8.75.0",
 		"vitest": "^4.1.11"
 	}
 }
